@@ -1,0 +1,22 @@
+"""PNG images in Rattle, with proofs.
+
+Rattle has no package manager, so this module finds Rattle by path: clone
+https://github.com/anthropics/rattle beside this repository, or change the path below.
+"""
+
+module(name = "png_rattle")
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle/rattle",
+)
+
+# DEFLATE and zlib, from the public miniz_oxide-rattle at a fixed commit. A repository rule, unlike an override, also
+# holds when this module is a dependency of another.
+git_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")
+git_repository(
+    name = "miniz_oxide_rattle",
+    remote = "https://github.com/jiayaoqijia/miniz_oxide-rattle.git",
+    commit = "868144478e1e6e6c66d43946e396bb12c7f7e350",
+)

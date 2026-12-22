@@ -1,0 +1,218 @@
+// Copyright 2026 The png-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+//! Rows of pixels: samples of fewer than 8 bits, the expansion of grayscale, palette and transparency to whole bytes,
+//! the high bytes of 16-bit samples, and the merging of an Adam7 pass into a row of the image. Each function returns
+//! None, rather than reading past a row, if the row is too short for the pixels asked for.
+
+/// Sample `i` of a row of `depth`-bit samples.
+fn sample_at(row: &[u8], depth: u32, i: usize) -> u8
+    requires small { specs.small_depth depth ≡ true }
+    requires inside { i * depth / 8 < length row.now }
+    ensures { result ≡ specs.sample row.now depth i }
+{
+    let bit = i as u128 * depth as u128;
+    let byte = row[(bit / 8) as usize] as u32;
+    let shift = 8 - depth - (bit % 8) as u32;
+    ((byte >> shift) % (1u32 << depth)) as u8
+}
+
+/// The first `count` samples of a row of samples of 1, 2, 4 or 8 bits, one to a byte.
+pub fn unpack(row: &[u8], depth: u8, count: usize) -> Option<Vec<u8>>
+    ensures {
+        result ≡ cond (specs.small_depth depth && leb (count * depth) (8 * length row.now))
+            (Some (specs.samples row.now depth count)) None
+    }
+{
+    if !(depth == 1 || depth == 2 || depth == 4 || depth == 8) || count as u128 * depth as u128 > 8 * row.len() as u128 {
+        return None;
+    }
+    let d = depth as u32;
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < count {
+        out.push(sample_at(row, d, i));
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Grayscale samples of 1, 2, 4 or 8 bits scaled to 8 bits, each followed by an alpha byte if `keyed`: 0 where the
+/// sample is `key`, else 255.
+pub fn expand_gray(row: &[u8], depth: u8, count: usize, keyed: bool, key: u8) -> Option<Vec<u8>>
+    ensures {
+        result ≡ cond (specs.small_depth depth && leb (count * depth) (8 * length row.now))
+            (Some (specs.gray row.now depth keyed key count)) None
+    }
+{
+    if !(depth == 1 || depth == 2 || depth == 4 || depth == 8) || count as u128 * depth as u128 > 8 * row.len() as u128 {
+        return None;
+    }
+    let d = depth as u32;
+    let scale = (255 / ((1u32 << d) - 1)) as u8;
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < count {
+        let s = sample_at(row, d, i);
+        out.push(((s as u32 * scale as u32) % 256) as u8);
+        if keyed {
+            out.push(if s == key { 0 } else { 255 });
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Palette entry `k` as red, green, blue and alpha.
+fn entry(plte: &[u8], trns: &[u8], k: u8) -> (u8, u8, u8, u8)
+    ensures {
+        let e = specs.entry plte.now trns.now k in
+        (result.0 ≡ specs.at e 0) × (result.1 ≡ specs.at e 1) × (result.2 ≡ specs.at e 2) × (result.3 ≡ specs.at e 3)
+    }
+{
+    let i = k as usize;
+    let entries = plte.len() / 3;
+    let alpha = if trns.len() <= entries && i < trns.len() { trns[i] } else { 255 };
+    if i < entries {
+        (plte[3 * i], plte[3 * i + 1], plte[3 * i + 2], alpha)
+    } else {
+        (0, 0, 0, alpha)
+    }
+}
+
+/// Indexed pixels of 1, 2, 4 or 8 bits looked up in the palette, as RGB, or RGBA if `alpha`.
+pub fn expand_indexed(row: &[u8], depth: u8, count: usize, plte: &[u8], trns: &[u8], alpha: bool) -> Option<Vec<u8>>
+    ensures {
+        result ≡ cond (specs.small_depth depth && leb (count * depth) (8 * length row.now))
+            (Some (specs.indexed row.now depth plte.now trns.now alpha count)) None
+    }
+{
+    if !(depth == 1 || depth == 2 || depth == 4 || depth == 8) || count as u128 * depth as u128 > 8 * row.len() as u128 {
+        return None;
+    }
+    let d = depth as u32;
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < count {
+        let (r, g, b, a) = entry(plte, trns, sample_at(row, d, i));
+        out.push(r);
+        out.push(g);
+        out.push(b);
+        if alpha {
+            out.push(a);
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Whether the `n` bytes of `row` from `base` are the first `n` bytes of `key`.
+fn agree(row: &[u8], key: &[u8], base: usize, n: usize) -> bool
+    requires { base + n ≤ length row.now }
+    requires { n ≤ length key.now }
+    ensures { result ≡ specs.agree row.now key.now base n }
+{
+    let mut same = true;
+    let mut t: usize = 0;
+    while t < n {
+        let eq = row[base + t] == key[t];
+        same = same && eq;
+        t += 1;
+    }
+    same
+}
+
+/// Push `n` bytes of `row`, from `base` in steps of `step`.
+fn pick(out: &mut Vec<u8>, row: &[u8], base: usize, step: usize, n: usize)
+    requires { n ≡ 0 ⊎ (base + step * (n - 1) < length row.now) }
+    ensures { out.new ≡ out.old ++ specs.picked row.now base step n }
+{
+    let mut t: usize = 0;
+    while t < n {
+        out.push(row[base + step * t]);
+        t += 1;
+    }
+}
+
+/// Grayscale or truecolor pixels of `width` bytes, each followed by an alpha sample from the tRNS `key`: 0 if the
+/// pixel's bytes are the key, else the largest value. With 16-bit samples (`wide`) the alpha sample has two bytes,
+/// and with `strip` each sample keeps only its high byte.
+pub fn expand_keyed(row: &[u8], width: usize, count: usize, wide: bool, strip: bool, key: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        result ≡ cond (leb 1 width && leb (count * width) (length row.now))
+            (Some (specs.keyed row.now width wide strip key.now count)) None
+    }
+{
+    if width == 0 || count as u128 * width as u128 > row.len() as u128 {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut i: usize = 0;
+    while i < count {
+        let base = i * width;
+        let hit = key.len() == width && agree(row, key, base, width);
+        if strip {
+            pick(&mut out, row, base, 2, width / 2);
+        } else {
+            pick(&mut out, row, base, 1, width);
+        }
+        if wide && !strip {
+            if hit {
+                out.push(0);
+                out.push(0);
+            } else {
+                out.push(255);
+                out.push(255);
+            }
+        } else {
+            out.push(if hit { 0 } else { 255 });
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+/// The high byte of each of the first `count` 16-bit samples of a row.
+pub fn strip16(row: &[u8], count: usize) -> Option<Vec<u8>>
+    ensures { result ≡ cond (leb (2 * count) (length row.now)) (Some (specs.stripped row.now count)) None }
+{
+    if 2 * count as u128 > row.len() as u128 {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    pick(&mut out, row, 0, 2, count);
+    Some(out)
+}
+
+/// A row of `width` pixels of `size` bytes, with the pixels of one Adam7 pass put in place: those at `x0`,
+/// `x0 + dx`, …, taken in order from `line`. Other pixels are those of `old`.
+pub fn merge(old: &[u8], line: &[u8], size: usize, x0: u8, dx: u8, width: usize) -> Option<Vec<u8>>
+    ensures {
+        result ≡ cond (leb 1 dx && leb (width * size) (length old.now)
+                && leb ((width - x0 + dx - 1) / dx * size) (length line.now))
+            (Some (specs.merged old.now line.now size x0 dx width)) None
+    }
+{
+    if dx == 0 || width as u128 * size as u128 > old.len() as u128 {
+        return None;
+    }
+    let x0 = x0 as usize;
+    let dx = dx as usize;
+    let rest = if width > x0 { width - x0 } else { 0 };
+    if ((rest as u128 + dx as u128 - 1) / dx as u128) * size as u128 > line.len() as u128 {
+        return None;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut x: usize = 0;
+    while x < width {
+        if x >= x0 && (x - x0) % dx == 0 {
+            pick(&mut out, line, (x - x0) / dx * size, 1, size);
+        } else {
+            pick(&mut out, old, x * size, 1, size);
+        }
+        x += 1;
+    }
+    Some(out)
+}

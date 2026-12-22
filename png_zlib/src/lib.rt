@@ -1,0 +1,34 @@
+// Copyright 2026 The png-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+//! zlib streams for the image data, from the verified zlib in Rattle's examples. Its decoder follows RFC 1950 and
+//! 1951 through `twin.decode`, a copy in AnTT of a short reference decoder.
+#![targets("x86_64-linux")]
+#![total]
+
+pub use zip::Error;
+
+ghost { from Rattle.common.types use Error };
+ghost { use Rattle.format.specs.Zlib as twin };
+
+/// A zlib stream of `data` at `level` (0 to 10), which decodes to `data` again.
+pub fn compress(data: &[u8], level: u8) -> Vec<u8>
+    ensures decodes { twin.decode result ≡ Some data.now }
+{
+    let mut stream = Vec::zeroed(zip::compress_bound(data.len()));
+    let len = zip::compress(data, level, &mut stream);
+    stream.truncate(len);
+    stream
+}
+
+/// Decodes a whole zlib stream into the start of `out`, checking its Adler-32, and gives its length.
+pub fn decompress(stream: &[u8], out: &mut [u8]) -> Result<usize, Error>
+    ensures {
+        elim result [
+          | Ok n ↦ (n ≤ length out.new) × (twin.decode stream.now ≡ Some (take n out.new))
+          | Err Error.Invalid ↦ twin.decode stream.now ≡ None
+          | Err Error.TooSmall ↦ (all : List ℕ) → twin.decode stream.now ≡ Some all → length out.new < length all
+        ]
+    }
+{
+    zip::decompress(stream, out)
+}

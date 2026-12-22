@@ -1,0 +1,67 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The five scanline filters of PNG (ISO/IEC 15948, section 9). A filtered byte is the raw byte minus a prediction,
+-- modulo 256. The prediction looks at three bytes: `a` to the left (one pixel back), `b` above, `c` above and to the
+-- left. Bytes left of the row's start, and the row above the first, count as 0.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, false, leb, length, ltb, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≤◌
+from native.List use get_or
+
+-- |x - y|, for numbers that are never negative.
+abbrev pub dist : ℕ → ℕ → ℕ
+dist x y = (x - y) + (y - x)
+
+-- Section 9.4. With p = a + b - c, the distances |p - a|, |p - b| and |p - c| are |b - c|, |a - c| and |a + b - 2c|.
+-- Ties go to a, then to b.
+abbrev pub paeth : ℕ → ℕ → ℕ → ℕ
+paeth a b c =
+    let pa = dist b c in
+    let pb = dist a c in
+    let pc = dist (a + b) (2 * c) in
+    cond (leb pa pb && leb pa pc) a (cond (leb pb pc) b c)
+
+-- The prediction of filter type 0 (None), 1 (Sub), 2 (Up), 3 (Average) and 4 (Paeth).
+abbrev pub predict : ℕ → ℕ → ℕ → ℕ → ℕ
+predict kind a b c =
+    cond (leb kind 0) 0
+      (cond (leb kind 1) a
+        (cond (leb kind 2) b
+          (cond (leb kind 3) ((a + b) / 2) (paeth a b c))))
+
+-- Byte i of a row, or 0 past its end.
+abbrev pub at : List ℕ → ℕ → ℕ
+at row i = get_or row i 0
+
+-- The byte `bpp` places left of byte i, or 0 if there is none.
+abbrev pub left : ℕ → List ℕ → ℕ → ℕ
+left bpp row i = cond (ltb i bpp) 0 (at row (i - bpp))
+
+-- The first n bytes of a row after reconstruction (section 9.2): each raw byte plus the prediction from bytes already
+-- reconstructed in this row and from the row above.
+abbrev pub recon : ℕ → ℕ → List ℕ → List ℕ → ℕ → List ℕ
+recon _ _ _ _ zero = []
+recon kind bpp above raw (suc n) =
+    recon kind bpp above raw n
+    ++ [ (at raw n + predict kind (left bpp (recon kind bpp above raw n) n) (at above n) (left bpp above n)) % 256 ]
+
+abbrev pub unfilter : ℕ → ℕ → List ℕ → List ℕ → List ℕ
+unfilter kind bpp above raw = recon kind bpp above raw (length raw)
+
+-- The first n bytes of a row after filtering: each byte minus the prediction from the original bytes.
+abbrev pub filtered : ℕ → ℕ → List ℕ → List ℕ → ℕ → List ℕ
+filtered _ _ _ _ zero = []
+filtered kind bpp above row (suc n) =
+    filtered kind bpp above row n
+    ++ [ (at row n + 256 - predict kind (left bpp row n) (at above n) (left bpp above n)) % 256 ]
+
+abbrev pub filter : ℕ → ℕ → List ℕ → List ℕ → List ℕ
+filter kind bpp above row = filtered kind bpp above row (length row)
+
+-- What the functions accept: a known filter type, a pixel at least one byte wide, and a row above of the same length.
+abbrev pub accepts : ℕ → ℕ → ℕ → ℕ → Bool
+accepts kind bpp above row = leb kind 4 && leb 1 bpp && leb above row && leb row above

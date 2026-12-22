@@ -1,0 +1,100 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Laws for callers: filtering loses nothing. For bytes below 256, reconstruction gives back the row that was filtered,
+-- whatever the filter type.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    List, [], cond, inl, inr, leb, length, ltb, take, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌,
+    ◌⊎◌
+from Rattle.png_filter.specs use at, dist, filter, filtered, left, paeth, predict, recon, unfilter
+from RattleGenerated.Prelude use Some
+from native.List use
+    get_elem?, get_elem?-eq-get_or, get_or, get_or-append, get_or-append_right, get_or-eq_default, get_or-take,
+    length-append, take-length, take-suc
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub length_filtered : (kind bpp : ℕ) (above row : List ℕ) (n : ℕ) → length (filtered kind bpp above row n) ≡ n
+length_filtered _ _ _ _ zero = refl
+length_filtered kind bpp above row (suc n) =
+    grind only (length-append (filtered kind bpp above row n) [ (at row n + 256 - predict kind (left bpp row n) (at above n) (left bpp above n)) % 256 ], length_filtered kind bpp above row n)
+
+-- Byte j of a filtered row.
+pub filtered_at : (kind bpp : ℕ) (above row : List ℕ) (n j : ℕ) → j < n
+    → at (filtered kind bpp above row n) j ≡ (at row j + 256 - predict kind (left bpp row j) (at above j) (left bpp above j)) % 256
+filtered_at _ _ _ _ zero j below = absurd (omega only (below))
+filtered_at kind bpp above row (suc n) j below =
+    let done = filtered kind bpp above row n in
+    let v = (at row n + 256 - predict kind (left bpp row n) (at above n) (left bpp above n)) % 256 in
+    let size : length done ≡ n = length_filtered kind bpp above row n in
+    let cases : (j < n) ⊎ (j ≡ n) = omega only (below) in
+    elim cases [
+      inl lt ↦ get_or-append done [ v ] 0 j (omega only (lt, size)) ∙ filtered_at kind bpp above row n j lt
+    | inr eq ↦
+        let right : get_or (done ++ [ v ]) j 0 ≡ get_or [ v ] (j - length done) 0 =
+            get_or-append_right done [ v ] 0 j (omega only (eq, size)) in
+        let zero_at : j - length done ≡ 0 = omega only (eq, size) in
+        right ∙ ap (λ k. get_or [ v ] k 0) zero_at ∙ ap (λ k. (at row k + 256 - predict kind (left bpp row k) (at above k) (left bpp above k)) % 256) (sym eq)
+    ]
+
+-- The byte to the left in the first n bytes is the byte to the left in the whole row.
+pub left_take : (bpp n : ℕ) (row : List ℕ) → 1 ≤ bpp → left bpp (take n row) n ≡ left bpp row n
+left_take bpp n row wide =
+    let cases : (n < bpp) ⊎ (bpp ≤ n) = omega in
+    elim cases [
+      inl lt ↦ grind only (lt)
+    | inr ge ↦ grind only (ge, get_or-take n row (n - bpp) 0 (omega only (ge, wide)))
+    ]
+
+pub paeth_is : (a b c : ℕ) → (paeth a b c ≡ a) ⊎ ((paeth a b c ≡ b) ⊎ (paeth a b c ≡ c))
+paeth_is a b c = grind
+
+pub predict_small : (kind a b c : ℕ) → a < 256 → b < 256 → c < 256 → predict kind a b c < 256
+predict_small kind a b c sa sb sc =
+    let p : (paeth a b c ≡ a) ⊎ ((paeth a b c ≡ b) ⊎ (paeth a b c ≡ c)) = paeth_is a b c in
+    grind only (sa, sb, sc, p)
+
+-- A byte below 256, less a prediction below 256 and plus it again, modulo 256.
+pub sub_add : (x p : ℕ) → x < 256 → p < 256 → ((x + 256 - p) % 256 + p) % 256 ≡ x
+sub_add x p sx sp = omega only (sx, sp)
+
+-- Reconstruction of a filtered row gives back the first n bytes of the row.
+pub recon_filtered : (kind bpp : ℕ) (above row : List ℕ) (n : ℕ)
+    → 1 ≤ bpp → ((i : ℕ) → at above i < 256) → ((i : ℕ) → at row i < 256) → n ≤ length row
+    → recon kind bpp above (filter kind bpp above row) n ≡ take n row
+recon_filtered _ _ _ _ zero _ _ _ _ = refl
+recon_filtered kind bpp above row (suc n) wide sa sr fits =
+    let raw = filter kind bpp above row in
+    let earlier : recon kind bpp above raw n ≡ take n row = recon_filtered kind bpp above row n wide sa sr (omega only (fits)) in
+    let p = predict kind (left bpp row n) (at above n) (left bpp above n) in
+    let small : p < 256 =
+        predict_small kind (left bpp row n) (at above n) (left bpp above n) (grind only (sr (n - bpp), sr n)) (sa n) (grind only (sa (n - bpp), sa n)) in
+    let got : at raw n ≡ (at row n + 256 - p) % 256 =
+        filtered_at kind bpp above row (length row) n (omega only (fits)) in
+    let same_left : left bpp (recon kind bpp above raw n) n ≡ left bpp row n =
+        ap (λ l. left bpp l n) earlier ∙ left_take bpp n row wide in
+    let byte : (at raw n + predict kind (left bpp (recon kind bpp above raw n) n) (at above n) (left bpp above n)) % 256 ≡ at row n =
+        grind only (got, same_left, sub_add (at row n) p (sr n) small) in
+    ap (λ l. l ++ [ (at raw n + predict kind (left bpp (recon kind bpp above raw n) n) (at above n) (left bpp above n)) % 256 ]) earlier
+    ∙ ap (λ v. take n row ++ [ v ]) byte
+    ∙ sym (take-suc row n 0 (omega only (fits)))
+
+-- The law: `unfilter` undoes `filter`.
+pub round_trip : (kind bpp : ℕ) (above row : List ℕ)
+    → 1 ≤ bpp → ((i : ℕ) → at above i < 256) → ((i : ℕ) → at row i < 256)
+    → unfilter kind bpp above (filter kind bpp above row) ≡ row
+round_trip kind bpp above row wide sa sr =
+    let size : length (filter kind bpp above row) ≡ length row = length_filtered kind bpp above row (length row) in
+    ap (recon kind bpp above (filter kind bpp above row)) size
+    ∙ recon_filtered kind bpp above row (length row) wide sa sr (omega)
+    ∙ take-length row
+
+-- Bytes of a slice, as a contract's facts give them, are below 256 at every index.
+pub bytes_below : (l : List ℕ) → ((i x : ℕ) → get_elem? l i ≡ Some x → x < 256) → (i : ℕ) → at l i < 256
+bytes_below l each i =
+    let cases : (i < length l) ⊎ (length l ≤ i) = omega in
+    elim cases [
+      inl inside ↦ each i (get_or l i 0) (get_elem?-eq-get_or l 0 inside)
+    | inr past ↦ let none : get_or l i 0 ≡ 0 = get_or-eq_default l 0 past in omega only (none)
+    ]

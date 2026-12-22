@@ -1,0 +1,68 @@
+// Copyright 2026 The png-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Writes a small image and reads it back, and proves that a filtered row comes back as it was.
+
+#![targets("x86_64-linux")]
+
+use png::{BitDepth, ColorType, Decoder, Encoder, Filter, Transformations};
+
+/// Filter a row and reconstruct it. The contract says that this gives the row back, whatever the filter type: a
+/// reader of PNG gets exactly the pixels that a writer filtered.
+#[total]
+pub fn filtered_back(kind: u8, bpp: usize, above: &[u8], row: &[u8]) -> Option<Vec<u8>>
+    ensures { (out : _) → result ≡ Some out → out ≡ row.now }
+{
+    let mut out = match png_filter::filter(kind, bpp, above, row) {
+        Some(out) => out,
+        None => return None,
+    };
+    if png_filter::unfilter(kind, bpp, above, &mut out) {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+#[unconfined]
+fn main() {
+    // A 16 × 8 RGBA gradient, written with the adaptive filter.
+    let (width, height) = (16u32, 8u32);
+    let mut pixels: Vec<u8> = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            pixels.push((x * 16) as u8);
+            pixels.push((y * 32) as u8);
+            pixels.push(128);
+            pixels.push(255 - (x * 8) as u8);
+        }
+    }
+    let mut file: Vec<u8> = Vec::new();
+    let mut encoder = Encoder::new(&mut file, width, height);
+    encoder.set_color(ColorType::Rgba);
+    encoder.set_depth(BitDepth::Eight);
+    encoder.set_filter(Filter::Adaptive);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&pixels).unwrap();
+    writer.finish().unwrap();
+    println!("wrote {} bytes for {} × {} RGBA pixels", file.len(), width, height);
+
+    let mut decoder = Decoder::new(file.as_slice());
+    decoder.set_transformations(Transformations::EXPAND);
+    let mut reader = decoder.read_info().unwrap();
+    let mut buf = vec![0u8; reader.output_buffer_size().unwrap()];
+    let info = reader.next_frame(&mut buf).unwrap();
+    reader.finish().unwrap();
+    assert!(buf == pixels);
+    println!("read back {} × {}, {} bytes a row, the same pixels", info.width, info.height, info.line_size);
+
+    let above = [10u8, 20, 30, 40];
+    let row = [11u8, 25, 200, 7];
+    let mut kind = 0u8;
+    while kind <= 4 {
+        let back = filtered_back(kind, 1, &above, &row).unwrap();
+        assert!(back == row.to_vec());
+        kind += 1;
+    }
+    println!("each of the five filters gives the row back");
+}

@@ -1,0 +1,15 @@
+{
+  "name": "png-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use png-rattle, a PNG decoder and encoder for Rattle: every color type and bit depth, transparency and Adam7, with the filters, header sizes, pixel expansion, pass merging, CRC and zlib proved, and the chunk code tested against the Rust crate png.",
+  "plugins": [
+    {
+      "name": "png-rattle",
+      "source": "./",
+      "description": "Use png-rattle, a PNG decoder and encoder for Rattle: every color type and bit depth, transparency and Adam7, with the filters, header sizes, pixel expansion, pass merging, CRC and zlib proved, and the chunk code tested against the Rust crate png."
+    }
+  ]
+}

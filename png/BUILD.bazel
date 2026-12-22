@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "png",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "@miniz_oxide_rattle//miniz_oxide:miniz_oxide",
+        "//crc32fast",
+        "//png_filter",
+        "//png_header",
+        "//png_pixels",
+        "//png_zlib",
+    ],
+)

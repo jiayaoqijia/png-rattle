@@ -1,0 +1,24 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.png_filter.crate.given use filter-given, unfilter-given
+from Rattle.png_filter.specs use filtered, recon
+from RattleGenerated.Prelude use drop, length, take, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub unfilter {𝓁} : unfilter-given {𝓁, _}
+unfilter = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.n ≡ length now.args.row.old) × (length now.row.old ≡ now.n)
+    × (length now.above.now ≡ now.n) × (1 ≤ now.bpp)
+    × (take now.i now.row.old ≡ recon now.kind now.bpp now.above.now now.args.row.old now.i)
+    × (drop now.i now.row.old ≡ drop now.i now.args.row.old);
+  loop-i-measure = λ now. now.n - now.i;
+}
+
+abbrev pub filter {𝓁} : filter-given {𝓁, _}
+filter = record {
+  loop-i = λ now. (now.i ≤ now.n) × (now.n ≡ length now.row.now) × (length now.above.now ≡ now.n) × (1 ≤ now.bpp)
+    × (now.out ≡ filtered now.kind now.bpp now.above.now now.row.now now.i);
+  loop-i-measure = λ now. now.n - now.i;
+}

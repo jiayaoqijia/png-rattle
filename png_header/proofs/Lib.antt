@@ -1,0 +1,24 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_powers
+from native.List use elements, get_elem?-eq-get_or, lengths
+from native.Nat use mul-le-mul
+
+-- A count of rows times the bytes of a row, with its filter byte, needs at most 96 bits.
+pub small_product : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 64 → a * (1 + b) < 2 ^ 96
+small_product a b sa sb =
+    let bound : a * (1 + b) ≤ 4294967295 * 18446744073709551616 = mul-le-mul {n₁ = a} {m₁ = 1 + b} {n₂ = 4294967295} {m₂ = 18446744073709551616} (omega only (sa)) (omega only (sb)) in
+    omega only (bound)
+
+-- A 32-bit width times a 32-bit number of bits, plus 7, fits in 64 bits.
+pub wide_product : (a b : ℕ) → a < 2 ^ 32 → b < 2 ^ 32 → a * b + 7 < 2 ^ 64
+wide_product a b sa sb =
+    let bound : a * b ≤ 4294967295 * 4294967295 =
+        mul-le-mul {n₁ = a} {m₁ = b} {n₂ = 4294967295} {m₂ = 4294967295} (omega only (sa)) (omega only (sb)) in
+    omega only (bound)
+
+pub ruleset default_tactic = (auto, with_elements, with_powers, elements, lengths, small_product, wide_product)

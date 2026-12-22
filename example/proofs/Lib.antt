@@ -1,0 +1,47 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.example.crate.needs use filtered_back-returns-goal
+from Rattle.png_filter.specs use accepts, filter, unfilter
+from Rattle.png_filter.specs.Lemmas use bytes_below, round_trip
+from RattleGenerated.Prelude use List, Some, inl, inr, length, true, ℕ, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = auto
+
+-- What the facts of the call give, on plain values: the round trip of the library, once the filter is accepted.
+pub back_again : (kind bpp : ℕ) (above row filtered done : List ℕ)
+    → 1 ≤ bpp
+    → ((i x : ℕ) → get_elem? above i ≡ Some x → x < 256)
+    → ((i x : ℕ) → get_elem? row i ≡ Some x → x < 256)
+    → filtered ≡ filter kind bpp above row
+    → done ≡ unfilter kind bpp above filtered
+    → done ≡ row
+back_again kind bpp above row filtered done wide sa sr ef ed =
+    ed ∙ ap (unfilter kind bpp above) ef ∙ round_trip kind bpp above row wide (bytes_below above sa) (bytes_below row sr)
+
+pub filtered_back-returns {𝓁} : filtered_back-returns-goal {𝓁}
+filtered_back-returns known out found =
+    let de = known.deref_mut.ensures in
+    let ue = known.unfilter.ensures in
+    let fe = known.filter.ensures in
+    let filtered = known.in-Some.field-0 in
+    let ef : filtered ≡ filter known.args.kind known.args.bpp known.args.above.now known.args.row.now =
+        fe.value filtered known.in-Some.is in
+    elim known.if-unfilter.branch [
+      inl way ↦
+        let accepted : accepts known.args.kind known.args.bpp (length known.args.above.now)
+                (length known.deref_mut.result.old) ≡ true =
+            sym (ue.accepted) ∙ way.if-unfilter.is in
+        let wide : 1 ≤ known.args.bpp = grind only (accepted) in
+        let done : known.deref_mut.result.new ≡ unfilter known.args.kind known.args.bpp known.args.above.now filtered =
+            ue.value way.if-unfilter.is ∙ ap (unfilter known.args.kind known.args.bpp known.args.above.now) de.before in
+        let same : out ≡ known.deref_mut.result.new = cc (found, way.value-is, de.after) in
+        same ∙ back_again known.args.kind known.args.bpp known.args.above.now known.args.row.now filtered
+            known.deref_mut.result.new wide known.ranges.above-items known.ranges.row-items ef done
+    | inr way ↦ absurd (cc (found, way.value-is))
+    ]

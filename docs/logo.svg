@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="png-rattle: a picture of a hill and a sun, made of rows, and a check mark, between brackets">
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke="#4f6fa8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 34 H16 V94 H26"/>
+    <path d="M102 34 H112 V94 H102"/>
+  </g>
+  <rect x="32" y="36" width="56" height="52" rx="5" fill="none" stroke="#7fa7ff" stroke-width="3.5"/>
+  <circle cx="72" cy="50" r="6" fill="#7fa7ff"/>
+  <path d="M34 82 L50 62 L60 72 L68 66 L86 84" fill="none" stroke="#7fa7ff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g stroke="#7fa7ff" stroke-width="1.5" opacity="0.35">
+    <path d="M34 46 H58"/><path d="M34 56 H86"/><path d="M34 66 H86"/><path d="M34 76 H86"/>
+  </g>
+  <path d="M74 76 L84 86 L102 64" fill="none" stroke="#5fe3a1" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,84 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The image header of PNG (ISO/IEC 15948, section 11.2.2), the size of a row (section 7.2), and the seven passes of
+-- Adam7 interlacing (section 8.2).
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, length, ltb, not, true, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≤◌
+from native.List use get_or
+
+abbrev pub byte : List ℕ → ℕ → ℕ
+byte bytes i = get_or bytes i 0
+
+-- Four bytes from `at`, most significant first (section 7.1).
+abbrev pub be32 : List ℕ → ℕ → ℕ
+be32 bytes at =
+    byte bytes at * 2 ^ 24 + byte bytes (at + 1) * 2 ^ 16 + byte bytes (at + 2) * 2 ^ 8 + byte bytes (at + 3)
+
+abbrev pub be32_bytes : ℕ → List ℕ
+be32_bytes v = [ v / 2 ^ 24 % 256, v / 2 ^ 16 % 256, v / 2 ^ 8 % 256, v % 256 ]
+
+-- Table 11.1: samples per pixel of each color type: 0 grayscale, 2 truecolor, 3 indexed, 4 grayscale with alpha,
+-- 6 truecolor with alpha. Other types have none.
+abbrev pub channels : ℕ → ℕ
+channels color =
+    cond (eqb color 0) 1 (cond (eqb color 2) 3 (cond (eqb color 3) 1 (cond (eqb color 4) 2 (cond (eqb color 6) 4 0))))
+
+-- Table 11.1: the bit depths allowed for each color type.
+abbrev pub valid : ℕ → ℕ → Bool
+valid color depth =
+    cond (eqb color 0) (eqb depth 1 || eqb depth 2 || eqb depth 4 || eqb depth 8 || eqb depth 16)
+      (cond (eqb color 3) (eqb depth 1 || eqb depth 2 || eqb depth 4 || eqb depth 8)
+        ((eqb color 2 || eqb color 4 || eqb color 6) && (eqb depth 8 || eqb depth 16)))
+
+-- Bytes in a row of `width` pixels of `bits` bits each, without the filter byte. A partial last byte counts.
+abbrev pub line_bytes : ℕ → ℕ → ℕ
+line_bytes width bits = (width * bits + 7) / 8
+
+-- The `bpp` of the filters (section 9.2): bytes per complete pixel, rounded up, and at least 1.
+abbrev pub filter_bpp : ℕ → ℕ
+filter_bpp bits = cond (leb bits 8) 1 ((bits + 7) / 8)
+
+-- Table 8.1: where each of the passes 1 to 7 starts, and its steps across and down.
+abbrev pub start_x : ℕ → ℕ
+start_x pass = cond (eqb pass 2) 4 (cond (eqb pass 4) 2 (cond (eqb pass 6) 1 0))
+
+abbrev pub start_y : ℕ → ℕ
+start_y pass = cond (eqb pass 3) 4 (cond (eqb pass 5) 2 (cond (eqb pass 7) 1 0))
+
+abbrev pub step_x : ℕ → ℕ
+step_x pass = cond (leb pass 2) 8 (cond (leb pass 4) 4 (cond (leb pass 6) 2 1))
+
+abbrev pub step_y : ℕ → ℕ
+step_y pass = cond (leb pass 3) 8 (cond (leb pass 5) 4 2)
+
+-- Columns and rows that a pass has in an image of `width` × `height`: those at its start and every step after.
+abbrev pub pass_width : ℕ → ℕ → ℕ
+pass_width pass width = (width - start_x pass + step_x pass - 1) / step_x pass
+
+abbrev pub pass_height : ℕ → ℕ → ℕ
+pass_height pass height = (height - start_y pass + step_y pass - 1) / step_y pass
+
+-- Bytes of filtered data in a pass: each row has its filter byte. A pass with no columns or no rows has no rows at all.
+abbrev pub pass_bytes : ℕ → ℕ → ℕ → ℕ → ℕ
+pass_bytes pass width height bits =
+    cond (eqb (pass_width pass width) 0) 0 (pass_height pass height * (1 + line_bytes (pass_width pass width) bits))
+
+-- All the filtered data of an image, before compression.
+abbrev pub data_bytes : ℕ → ℕ → ℕ → Bool → ℕ
+data_bytes width height bits interlaced =
+    cond interlaced
+      (pass_bytes 1 width height bits + pass_bytes 2 width height bits + pass_bytes 3 width height bits
+        + pass_bytes 4 width height bits + pass_bytes 5 width height bits + pass_bytes 6 width height bits
+        + pass_bytes 7 width height bits)
+      (height * (1 + line_bytes width bits))
+
+-- The fields of the 13 bytes of IHDR: width, height, bit depth, color type and interlace method, if each is allowed.
+-- Width and height are at least 1. Compression and filter method are 0. Interlace method is 0 (none) or 1 (Adam7).
+abbrev pub header_ok : List ℕ → Bool
+header_ok d =
+    eqb (length d) 13 && not (eqb (be32 d 0) 0) && not (eqb (be32 d 4) 0) && valid (byte d 9) (byte d 8)
+    && eqb (byte d 10) 0 && eqb (byte d 11) 0 && leb (byte d 12) 1

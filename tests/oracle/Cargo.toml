@@ -1,0 +1,10 @@
+[package]
+name = "png-oracle"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+png = "=0.18.1"
+miniz_oxide = "0.8"
+crc32fast = "1.2"

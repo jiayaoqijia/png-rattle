@@ -1,0 +1,124 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, inl, inr, ◌∷◌, drop, false, leb, length, ltb, take, true, ℕ, ◌%◌, ◌+◌, ◌++◌, ◌-◌,
+    ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_drop, at_set_same, at_take, take_next
+from Rattle.png_filter.crate.needs use unfilter-loop-i-preserved-goal, unfilter-returns-goal
+from Rattle.png_filter.specs use at, left, predict, recon
+from native.List use
+    drop-drop, drop-set_of_lt, length-set, elements, get_elem?, get_elem?-eq-get_or, get_or, lengths, set, take-set_of_le,
+    take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_elements, elements, lengths, append-nil, append_assoc)
+
+-- A byte that is found is the byte that `get_or` gives.
+pub at_of : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ Some x → get_or l i 0 ≡ x
+at_of l i x found =
+    let below : i < length l = at_bound l i found in
+    let also : get_elem? l i ≡ Some (get_or l i 0) = get_elem?-eq-get_or l 0 below in
+    cc (found, also)
+
+-- Two rows with the same rest after i have the same byte i.
+pub same_at : (row raw : List ℕ) (i x : ℕ) → drop i row ≡ drop i raw → get_elem? row i ≡ Some x → at raw i ≡ x
+same_at row raw i x rest found =
+    let moved : get_elem? raw i ≡ Some x =
+        sym (at_drop raw i) ∙ ap (λ l. get_elem? l 0) (sym rest) ∙ at_drop row i ∙ found in
+    at_of raw i x moved
+
+-- A byte before i of a row is that byte of the row's first i bytes.
+pub prefix_at : (row done : List ℕ) (i j x : ℕ) → take i row ≡ done → j < i → get_elem? row j ≡ Some x → at done j ≡ x
+prefix_at row done i j x front below found =
+    let moved : get_elem? done j ≡ Some x = ap (λ l. get_elem? l j) (sym front) ∙ at_take row i j below ∙ found in
+    at_of done j x moved
+
+pub take_set_next : (l : List ℕ) (i v : ℕ) → i < length l → take (i + 1) (set l i v) ≡ take i l ++ [ v ]
+take_set_next l i v below =
+    let placed : get_elem? (set l i v) i ≡ Some v = at_set_same l i v below in
+    let same : i ≤ i = omega in
+    take_next (set l i v) i placed ∙ ap (λ m. m ++ [ v ]) (take-set_of_le i l i v same)
+
+pub drop_set_next : (row raw : List ℕ) (i v : ℕ) → drop i row ≡ drop i raw
+    → drop (i + 1) (set row i v) ≡ drop (i + 1) raw
+drop_set_next row raw i v rest =
+    let past : i < i + 1 = omega in
+    drop-set_of_lt (i + 1) row i v past ∙ sym (drop-drop 1 i row) ∙ ap (drop 1) rest ∙ drop-drop 1 i raw
+
+-- One more byte reconstructed.
+pub recon_step : (kind bpp : ℕ) (above raw row : List ℕ) (i x a c p : ℕ)
+    → i < length row
+    → take i row ≡ recon kind bpp above raw i
+    → at raw i ≡ x
+    → a ≡ left bpp (recon kind bpp above raw i) i
+    → c ≡ left bpp above i
+    → p ≡ predict kind a (at above i) c
+    → take (i + 1) (set row i ((x + p) % 256)) ≡ recon kind bpp above raw (suc i)
+recon_step kind bpp above raw row i x a c p below front ex ea ec ep =
+    let byte : (x + p) % 256
+        ≡ (at raw i + predict kind (left bpp (recon kind bpp above raw i) i) (at above i) (left bpp above i)) % 256 =
+        grind only (ex, ea, ec, ep) in
+    take_set_next row i ((x + p) % 256) below
+    ∙ ap (λ m. m ++ [ (x + p) % 256 ]) front
+    ∙ ap (λ v. recon kind bpp above raw i ++ [ v ]) byte
+
+pub unfilter-loop-i-preserved {𝓁} : unfilter-loop-i-preserved-goal {𝓁}
+unfilter-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let i = known.loop-i.i in
+    let row = known.loop-i.row in
+    let bpp = known.args.bpp in
+    let above = known.args.above.now in
+    let raw = known.args.row.old in
+    let done = recon known.args.kind bpp above raw i in
+    let below : i < length row = omega only (inv.2, known.loop-i-test.is, known.len-n.ensures.value) in
+    let x = known.element-row.value in
+    let ex : at raw i ≡ x = same_at row raw i x inv.6 known.element-row.is in
+    let ea : known.if-i-bpp.a ≡ left bpp done i =
+        elim known.if-i-bpp.branch [
+          inl way ↦
+            let got : at done (i - bpp) ≡ way.element-row.value =
+                prefix_at row done i (i - bpp) _ inv.5 (omega only (inv.4, way.if-i-bpp.is)) way.element-row.is in
+            grind only (got, way.a-is, way.if-i-bpp.is)
+        | inr way ↦ grind only (way.a-is, way.if-i-bpp.is)
+        ] in
+    let ec : known.if-i-bpp-2.c ≡ left bpp above i =
+        elim known.if-i-bpp-2.branch [
+          inl way ↦
+            let got : at above (i - bpp) ≡ way.element-above.value = at_of above (i - bpp) _ way.element-above.is in
+            grind only (got, way.c-is, way.if-i-bpp-2.is)
+        | inr way ↦ grind only (way.c-is, way.if-i-bpp-2.is)
+        ] in
+    let eb : at above i ≡ known.element-above.value = at_of above i _ known.element-above.is in
+    let ep : known.predict-p.result ≡ predict known.args.kind known.if-i-bpp.a (at above i) known.if-i-bpp-2.c =
+        grind only (known.predict-p.ensures.value, eb) in
+    let step = recon_step known.args.kind bpp above raw row i x
+        known.if-i-bpp.a known.if-i-bpp-2.c known.predict-p.result below inv.5 ex ea ec ep in
+    let rest = drop_set_next row raw i ((x + known.predict-p.result) % 256) inv.6 in
+    let v = (x + known.predict-p.result) % 256 in
+    let ip : known.i.result ≡ i + 1 = known.i.is in
+    let back : suc i ≡ known.i.result = omega only (ip) in
+    ( omega only (ip, known.loop-i-test.is)
+    , inv.1
+    , length-set row i v ∙ inv.2
+    , inv.3
+    , inv.4
+    , ap (λ k. take k (set row i v)) ip ∙ step ∙ ap (recon known.args.kind bpp above raw) back
+    , ap (λ k. drop k (set row i v)) ip ∙ rest ∙ ap (λ k. drop k raw) (sym ip)
+    )
+
+pub unfilter-returns {𝓁} : unfilter-returns-goal {𝓁}
+unfilter-returns known _ =
+    let inv = known.loop-i.invariant in
+    let whole : take known.loop-i.i known.loop-i.row ≡ known.loop-i.row =
+        take_of_length-le known.loop-i.row (omega only (inv.2, known.loop-i-test.is, known.len-n.ensures.value)) in
+    let n_is : known.loop-i.i ≡ length known.args.row.old =
+        omega only (inv.0, inv.1, known.loop-i-test.is, known.len-n.ensures.value) in
+    known.end-row ∙ sym whole ∙ inv.5
+    ∙ ap (recon known.args.kind known.args.bpp known.args.above.now known.args.row.old) n_is

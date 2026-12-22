@@ -1,0 +1,87 @@
+// Copyright 2026 The png-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+//! The scanline filters of PNG, section 9 of ISO/IEC 15948: the Paeth predictor, and the reconstruction and filtering
+//! of one row in place or into a new buffer.
+
+/// The Paeth predictor of section 9.4, from the byte to the left (`a`), above (`b`) and above-left (`c`).
+pub fn paeth(a: u8, b: u8, c: u8) -> u8
+    ensures { result ≡ specs.paeth a b c }
+{
+    let pa = if b > c { (b - c) as u16 } else { (c - b) as u16 };
+    let pb = if a > c { (a - c) as u16 } else { (c - a) as u16 };
+    let s = a as u16 + b as u16;
+    let d = 2 * c as u16;
+    let pc = if s > d { s - d } else { d - s };
+    if pa <= pb && pa <= pc {
+        a
+    } else if pb <= pc {
+        b
+    } else {
+        c
+    }
+}
+
+/// The prediction of filter type `kind`: 0 None, 1 Sub, 2 Up, 3 Average, 4 Paeth.
+pub fn predict(kind: u8, a: u8, b: u8, c: u8) -> u8
+    ensures { result ≡ specs.predict kind a b c }
+{
+    if kind == 0 {
+        0
+    } else if kind == 1 {
+        a
+    } else if kind == 2 {
+        b
+    } else if kind == 3 {
+        ((a as u16 + b as u16) / 2) as u8
+    } else {
+        paeth(a, b, c)
+    }
+}
+
+/// Reconstruct a filtered row in place, given the reconstructed row above it (all zeros for the first row of an image
+/// or a pass) and `bpp`, the bytes in one pixel rounded up to at least one. Returns false, and leaves the row as it
+/// was, for an unknown filter type, `bpp` of 0, or a row above of another length.
+pub fn unfilter(kind: u8, bpp: usize, above: &[u8], row: &mut [u8]) -> bool
+    ensures accepted { result ≡ specs.accepts kind bpp (length above.now) (length row.old) }
+    ensures value { result ≡ true → row.new ≡ specs.unfilter kind bpp above.now row.old }
+    ensures kept { result ≡ false → row.new ≡ row.old }
+{
+    if kind > 4 || bpp == 0 || above.len() != row.len() {
+        return false;
+    }
+    let n = row.len();
+    let mut i: usize = 0;
+    while i < n {
+        let a = if i >= bpp { row[i - bpp] } else { 0 };
+        let c = if i >= bpp { above[i - bpp] } else { 0 };
+        let p = predict(kind, a, above[i], c);
+        row[i] = ((row[i] as u32 + p as u32) % 256) as u8;
+        i += 1;
+    }
+    true
+}
+
+/// Filter a row with filter type `kind`, given the original row above it. Returns None for an unknown filter type,
+/// `bpp` of 0, or a row above of another length. `unfilter` gives the row back: see `specs.Lemmas.round_trip`.
+pub fn filter(kind: u8, bpp: usize, above: &[u8], row: &[u8]) -> Option<Vec<u8>>
+    ensures accepted { (result ≡ None) ↔ (specs.accepts kind bpp (length above.now) (length row.now) ≡ false) }
+    ensures value { (out : _) → result ≡ Some out → out ≡ specs.filter kind bpp above.now row.now }
+{
+    if kind > 4 || bpp == 0 || above.len() != row.len() {
+        return None;
+    }
+    let n = row.len();
+    let mut out: Vec<u8> = Vec::with_capacity(n);
+    let mut i: usize = 0;
+    while i < n {
+        let a = if i >= bpp { row[i - bpp] } else { 0 };
+        let c = if i >= bpp { above[i - bpp] } else { 0 };
+        let p = predict(kind, a, above[i], c);
+        out.push(((row[i] as u32 + 256 - p as u32) % 256) as u8);
+        i += 1;
+    }
+    Some(out)
+}

@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+# Rattle's verified zlib, wrapped for png: whole buffers in, a new stream out.
+rattle_library(
+    name = "png_zlib",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//examples/zlib/common",
+        "@rattle//examples/zlib/format",
+        "@rattle//examples/zlib/zip",
+        "@rattle//library/std",
+    ],
+)

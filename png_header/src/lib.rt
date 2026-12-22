@@ -1,0 +1,185 @@
+// Copyright 2026 The png-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+//! The image header of PNG, the size of rows and of the image data, and the geometry of Adam7 interlacing.
+
+/// The big-endian number in four bytes from `at`, or None if they don't fit.
+pub fn be32(bytes: &[u8], at: usize) -> Option<u32>
+    ensures { result ≡ cond (leb (at + 4) (length bytes.now)) (Some (specs.be32 bytes.now at)) None }
+{
+    if bytes.len() < 4 || at > bytes.len() - 4 {
+        return None;
+    }
+    Some(bytes[at] as u32 * 16777216 + bytes[at + 1] as u32 * 65536 + bytes[at + 2] as u32 * 256 + bytes[at + 3] as u32)
+}
+
+/// A number as four bytes, most significant first.
+pub fn be32_bytes(v: u32) -> [u8; 4]
+    ensures { result ≡ specs.be32_bytes v }
+{
+    [(v >> 24) as u8, ((v >> 16) % 256) as u8, ((v >> 8) % 256) as u8, (v % 256) as u8]
+}
+
+/// Samples per pixel of a color type, or 0 for a type that doesn't exist.
+pub fn channels(color: u8) -> u8
+    ensures { result ≡ specs.channels color }
+{
+    if color == 0 {
+        1
+    } else if color == 2 {
+        3
+    } else if color == 3 {
+        1
+    } else if color == 4 {
+        2
+    } else if color == 6 {
+        4
+    } else {
+        0
+    }
+}
+
+/// Whether a color type allows a bit depth.
+pub fn valid(color: u8, depth: u8) -> bool
+    ensures { result ≡ specs.valid color depth }
+{
+    if color == 0 {
+        depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16
+    } else if color == 3 {
+        depth == 1 || depth == 2 || depth == 4 || depth == 8
+    } else {
+        (color == 2 || color == 4 || color == 6) && (depth == 8 || depth == 16)
+    }
+}
+
+/// Bits in one pixel: samples times bit depth.
+pub fn bits_per_pixel(color: u8, depth: u8) -> u32
+    ensures { result ≡ specs.channels color * depth }
+{
+    channels(color) as u32 * depth as u32
+}
+
+/// Bytes in a row of `width` pixels of `bits` bits, without its filter byte.
+pub fn line_bytes(width: u32, bits: u32) -> u64
+    ensures { result ≡ specs.line_bytes width bits }
+{
+    (width as u64 * bits as u64 + 7) / 8
+}
+
+/// The `bpp` that the filters use.
+pub fn filter_bpp(bits: u32) -> usize
+    ensures { result ≡ specs.filter_bpp bits }
+{
+    if bits <= 8 { 1 } else { ((bits as u64 + 7) / 8) as usize }
+}
+
+/// The first column of a pass, 1 to 7.
+pub fn start_x(pass: u8) -> u32
+    ensures { result ≡ specs.start_x pass }
+{
+    if pass == 2 { 4 } else if pass == 4 { 2 } else if pass == 6 { 1 } else { 0 }
+}
+
+/// The first row of a pass.
+pub fn start_y(pass: u8) -> u32
+    ensures { result ≡ specs.start_y pass }
+{
+    if pass == 3 { 4 } else if pass == 5 { 2 } else if pass == 7 { 1 } else { 0 }
+}
+
+/// The step across of a pass.
+pub fn step_x(pass: u8) -> u32
+    ensures { result ≡ specs.step_x pass }
+{
+    if pass <= 2 { 8 } else if pass <= 4 { 4 } else if pass <= 6 { 2 } else { 1 }
+}
+
+/// The step down of a pass.
+pub fn step_y(pass: u8) -> u32
+    ensures { result ≡ specs.step_y pass }
+{
+    if pass <= 3 { 8 } else if pass <= 5 { 4 } else { 2 }
+}
+
+/// Columns of a pass in an image `width` pixels wide.
+pub fn pass_width(pass: u8, width: u32) -> u32
+    ensures { result ≡ specs.pass_width pass width }
+{
+    let x = start_x(pass);
+    if width <= x {
+        return 0;
+    }
+    let s = step_x(pass);
+    (((width - x) as u64 + s as u64 - 1) / s as u64) as u32
+}
+
+/// Rows of a pass in an image `height` pixels high.
+pub fn pass_height(pass: u8, height: u32) -> u32
+    ensures { result ≡ specs.pass_height pass height }
+{
+    let y = start_y(pass);
+    if height <= y {
+        return 0;
+    }
+    let s = step_y(pass);
+    (((height - y) as u64 + s as u64 - 1) / s as u64) as u32
+}
+
+/// Bytes of filtered data in one pass, filter bytes included.
+pub fn pass_bytes(pass: u8, width: u32, height: u32, bits: u32) -> u128
+    ensures value { result ≡ specs.pass_bytes pass width height bits }
+    ensures small { result < 2 ^ 96 }
+{
+    let w = pass_width(pass, width);
+    if w == 0 {
+        return 0;
+    }
+    pass_height(pass, height) as u128 * (1 + line_bytes(w, bits) as u128)
+}
+
+/// Bytes of filtered data in the whole image, before compression.
+pub fn data_bytes(width: u32, height: u32, bits: u32, interlaced: bool) -> u128
+    ensures { result ≡ specs.data_bytes width height bits interlaced }
+{
+    if !interlaced {
+        return height as u128 * (1 + line_bytes(width, bits) as u128);
+    }
+    let mut total: u128 = 0;
+    total += pass_bytes(1, width, height, bits);
+    total += pass_bytes(2, width, height, bits);
+    total += pass_bytes(3, width, height, bits);
+    total += pass_bytes(4, width, height, bits);
+    total += pass_bytes(5, width, height, bits);
+    total += pass_bytes(6, width, height, bits);
+    total += pass_bytes(7, width, height, bits);
+    total
+}
+
+/// The fields of IHDR: width, height, bit depth, color type and whether the image is interlaced. None if the chunk
+/// isn't 13 bytes, or a field has a value that the standard doesn't allow.
+pub fn header(data: &[u8]) -> Option<(u32, u32, u8, u8, bool)>
+    ensures {
+        result ≡ cond (specs.header_ok data.now)
+            (Some (specs.be32 data.now 0, specs.be32 data.now 4, specs.byte data.now 8, specs.byte data.now 9,
+                eqb (specs.byte data.now 12) 1))
+            None
+    }
+{
+    if data.len() != 13 {
+        return None;
+    }
+    let width = match be32(data, 0) {
+        Some(w) => w,
+        None => return None,
+    };
+    let height = match be32(data, 4) {
+        Some(h) => h,
+        None => return None,
+    };
+    if width == 0 || height == 0 || !valid(data[9], data[8]) || data[10] != 0 || data[11] != 0 || data[12] > 1 {
+        return None;
+    }
+    Some((width, height, data[8], data[9], data[12] == 1))
+}

@@ -1,0 +1,155 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, eqb, false, inl, inr, length, true, ◌&&◌, ◌∷◌, ◌%◌, ◌||◌, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_powers
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.png_pixels.crate.needs use
+    agree-loop-t-preserved-goal, expand_gray-loop-i-preserved-goal, merge-pick-requires-goal, pick-loop-t-preserved-goal
+from Rattle.png_pixels.specs use gray, picked, sample, small_depth
+from native.List use elements, get_elem?, get_elem?-eq-get_or, get_or, lengths
+from native.Nat use mod-lt, div-mul-le_self, le-div_iff_mul-le, mul-le-mul, mul-le-mul_right
+from std.List use append-nil, append_assoc
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Two 64-bit numbers multiply to fewer than 128 bits.
+pub product_fits : (a b : ℕ) → a < 2 ^ 64 → b < 2 ^ 64 → a * b < 2 ^ 128
+product_fits a b sa sb =
+    let bound : a * b ≤ 18446744073709551615 * 18446744073709551615 =
+        mul-le-mul {n₁ = a} {m₁ = b} {n₂ = 18446744073709551615} {m₂ = 18446744073709551615}
+            (omega only (sa)) (omega only (sb)) in
+    omega only (bound)
+
+-- A byte that is found is the byte that `get_or` gives.
+pub at_of : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ Some x → get_or l i 0 ≡ x
+at_of l i x found =
+    let below : i < length l = at_bound l i found in
+    let also : get_elem? l i ≡ Some (get_or l i 0) = get_elem?-eq-get_or l 0 below in
+    cc (found, also)
+
+-- Pixel x of the image is pixel (x - x0) / dx of a pass, which has (width - x0 + dx - 1) / dx pixels.
+pub pass_index_fits : (x x0 dx width : ℕ) → x0 ≤ x → x < width → 1 ≤ dx
+    → (x - x0) / dx + 1 ≤ (width - x0 + dx - 1) / dx
+pass_index_fits x x0 dx width from below wide =
+    let q = (x - x0) / dx in
+    let low : q * dx ≤ x - x0 = div-mul-le_self (x - x0) dx in
+    let enough : (q + 1) * dx ≤ width - x0 + dx - 1 = grind only (low, from, below, wide) in
+    (le-div_iff_mul-le {k = dx} {x = q + 1} {y = width - x0 + dx - 1} (omega only (wide))).1 enough
+
+-- The pixels of a pass fit in its line.
+pub line_fits : (x x0 dx width size len : ℕ) → x0 ≤ x → x < width → 1 ≤ dx
+    → (width - x0 + dx - 1) / dx * size ≤ len
+    → (size ≡ 0) ⊎ ((x - x0) / dx * size + 1 * (size - 1) < len)
+line_fits x x0 dx width size len from below wide fits =
+    let more : ((x - x0) / dx + 1) * size ≤ (width - x0 + dx - 1) / dx * size =
+        mul-le-mul_right size (pass_index_fits x x0 dx width from below wide) in
+    let cases : (size ≡ 0) ⊎ (1 ≤ size) = omega in
+    elim cases [
+      inl none ↦ inl none
+    | inr some ↦ inr (grind only (more, fits, some))
+    ]
+
+-- Pixel x of the old row fits in it.
+pub row_fits : (x width size len : ℕ) → x < width → width * size ≤ len → (size ≡ 0) ⊎ (x * size + 1 * (size - 1) < len)
+row_fits x width size len below fits =
+    let more : (x + 1) * size ≤ width * size = mul-le-mul_right size (omega only (below)) in
+    let cases : (size ≡ 0) ⊎ (1 ≤ size) = omega in
+    elim cases [
+      inl none ↦ inl none
+    | inr some ↦ inr (grind only (more, fits, some))
+    ]
+
+pub ruleset default_tactic =
+    (auto, with_elements, with_powers, elements, lengths, append-nil, append_assoc, product_fits)
+
+pub pick-loop-t-preserved {𝓁} : pick-loop-t-preserved-goal {𝓁}
+pick-loop-t-preserved known =
+    let inv = known.loop-t.invariant in
+    let t = known.loop-t.t in
+    let row = known.args.row.now in
+    let base = known.args.base in
+    let step = known.args.step in
+    let v = known.element-row.value in
+    let got : get_or row (base + step * t) 0 ≡ v = at_of row (base + step * t) v known.element-row.is in
+    let back : suc t ≡ known.t.result = omega only (known.t.is) in
+    ( omega only (known.t.is, known.loop-t-test.is, inv.0)
+    , known.push.ensures.value
+      ∙ ap (λ l. l ++ [ v ]) inv.1
+      ∙ append_assoc known.args.out.old (picked row base step t) [ v ]
+      ∙ ap (λ w. known.args.out.old ++ (picked row base step t ++ [ w ])) (sym got)
+      ∙ ap (λ k. known.args.out.old ++ picked row base step k) back
+    )
+
+pub merge-pick-requires {𝓁} : merge-pick-requires-goal {𝓁}
+merge-pick-requires known =
+    let inv = known.loop-x.invariant in
+    line_fits known.loop-x.x known.x0.result known.dx.result known.args.width known.args.size (length known.args.line.now)
+        known.if-x-x0.is known.loop-x-test.is inv.1 inv.5
+
+pub agree-loop-t-preserved {𝓁} : agree-loop-t-preserved-goal {𝓁}
+agree-loop-t-preserved known =
+    let r = at_of known.args.row.now (known.args.base + known.loop-t.t) _ known.element-row.is in
+    let k = at_of known.args.key.now known.loop-t.t _ known.element-key.is in
+    grind (r, k)
+
+-- A grayscale sample scaled to 8 bits fits in a byte.
+pub gray_byte : (d s : ℕ) → small_depth d ≡ true → s < 2 ^ d → (s * (255 / (2 ^ d - 1))) % 256 ≡ s * (255 / (2 ^ d - 1))
+gray_byte d s ok below =
+    let goal : ℕ → Type 0 = λ k. s < 2 ^ k → (s * (255 / (2 ^ k - 1))) % 256 ≡ s * (255 / (2 ^ k - 1)) in
+    let cases : (d ≡ 1) ⊎ ((d ≡ 2) ⊎ ((d ≡ 4) ⊎ (d ≡ 8))) = grind only (ok) in
+    elim cases [
+      inl e ↦ subst goal (sym e) (λ b. omega only (b)) below
+    | inr more ↦ elim more [
+        inl e ↦ subst goal (sym e) (λ b. omega only (b)) below
+      | inr more2 ↦ elim more2 [
+          inl e ↦ subst goal (sym e) (λ b. omega only (b)) below
+        | inr e ↦ subst goal (sym e) (λ b. omega only (b)) below
+        ]
+      ]
+    ]
+
+pub with_alpha : (g : List ℕ) (v kv c : ℕ) (k : Bool) → k ≡ true → kv ≡ c
+    → (g ++ [ v ]) ++ [ kv ] ≡ g ++ ([ v ] ++ cond k [ c ] [])
+with_alpha g v kv c k e kc = rw (e, kc) (append_assoc g [ v ] [ c ])
+
+pub without_alpha : (g : List ℕ) (v c : ℕ) (k : Bool) → k ≡ false → g ++ [ v ] ≡ g ++ ([ v ] ++ cond k [ c ] [])
+without_alpha g v c k e = rw e refl
+
+pub expand_gray-loop-i-preserved {𝓁} : expand_gray-loop-i-preserved-goal {𝓁}
+expand_gray-loop-i-preserved known =
+    let inv = known.loop-i.invariant in
+    let row = known.args.row.now in
+    let depth = known.args.depth in
+    let key = known.args.key in
+    let keyed = known.args.keyed in
+    let i = known.loop-i.i in
+    let s = known.sample_at-s.result in
+    let s_is : s ≡ sample row depth i = known.sample_at-s.ensures.value ∙ ap (λ d. sample row d i) inv.1 in
+    let below : s < 2 ^ depth = grind (s_is, mod-lt) in
+    let v = sample row depth i * (255 / (2 ^ depth - 1)) in
+    let c = cond (eqb (sample row depth i) key) 0 255 in
+    let byte : (s * known.scale.result) % 256 ≡ v = grind only (gray_byte depth s inv.2 below, inv.4, s_is) in
+    let first : known.borrow-push.new ≡ gray row depth keyed key i ++ [ v ] =
+        known.push.ensures.value ∙ ap (λ l. l ++ [ (s * known.scale.result) % 256 ]) inv.5
+        ∙ ap (λ w. gray row depth keyed key i ++ [ w ]) byte in
+    let out_eq : known.if-keyed.out ≡ gray row depth keyed key i ++ ([ v ] ++ cond keyed [ c ] []) =
+        elim known.if-keyed.branch [
+          inl way ↦
+            let kv : way.if-s-key.value ≡ c =
+                elim way.if-s-key.branch [
+                  inl w ↦ grind only (w.value-is, w.if-s-key.is, s_is)
+                | inr w ↦ grind only (w.value-is, w.if-s-key.is, s_is)
+                ] in
+            way.out-is ∙ way.push-then-keyed.ensures.value ∙ ap (λ l. l ++ [ way.if-s-key.value ]) first
+            ∙ with_alpha (gray row depth keyed key i) v way.if-s-key.value c keyed way.if-keyed.is kv
+        | inr way ↦ way.out-is ∙ first ∙ without_alpha (gray row depth keyed key i) v c keyed way.if-keyed.is
+        ] in
+    let back : suc i ≡ known.i.result = omega only (known.i.is) in
+    ( omega only (known.i.is, known.loop-i-test.is)
+    , inv.1, inv.2, inv.3, inv.4
+    , out_eq ∙ ap (gray row depth keyed key) back
+    )

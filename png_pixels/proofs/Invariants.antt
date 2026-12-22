@@ -1,0 +1,61 @@
+-- Copyright 2026 The png-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.png_pixels.crate.given use
+    agree-given, expand_gray-given, expand_indexed-given, expand_keyed-given, merge-given, pick-given, unpack-given
+from Rattle.png_pixels.specs use agree as agreed, gray, indexed, keyed, merged, picked, samples, small_depth
+from RattleGenerated.Prelude use
+    Bool, cond, false, length, true, ℕ, ◌*◌, ◌^◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌
+
+abbrev pub unpack {𝓁} : unpack-given {𝓁, _}
+unpack = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.d ≡ now.depth) × (small_depth now.depth ≡ true)
+    × (now.count * now.depth ≤ 8 * length now.row.now) × (now.out ≡ samples now.row.now now.depth now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub expand_gray {𝓁} : expand_gray-given {𝓁, _}
+expand_gray = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.d ≡ now.depth) × (small_depth now.depth ≡ true)
+    × (now.count * now.depth ≤ 8 * length now.row.now) × (now.scale ≡ 255 / (2 ^ now.depth - 1))
+    × (now.out ≡ gray now.row.now now.depth now.keyed now.key now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub expand_indexed {𝓁} : expand_indexed-given {𝓁, _}
+expand_indexed = record {
+  loop-i = λ now. (now.i ≤ now.count) × (now.d ≡ now.depth) × (small_depth now.depth ≡ true)
+    × (now.count * now.depth ≤ 8 * length now.row.now)
+    × (now.out ≡ indexed now.row.now now.depth now.plte.now now.trns.now now.alpha now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub agree {𝓁} : agree-given {𝓁, _}
+agree = record {
+  loop-t = λ now. (now.t ≤ now.n) × (now.same ≡ agreed now.row.now now.key.now now.base now.t);
+  loop-t-measure = λ now. now.n - now.t;
+}
+
+abbrev pub pick {𝓁} : pick-given {𝓁, _}
+pick = record {
+  loop-t = λ now. (now.t ≤ now.n) × (now.out.old ≡ now.args.out.old ++ picked now.row.now now.base now.step now.t);
+  loop-t-measure = λ now. now.n - now.t;
+}
+
+abbrev pub expand_keyed {𝓁} : expand_keyed-given {𝓁, _}
+expand_keyed = record {
+  loop-i = λ now. (now.i ≤ now.count) × (1 ≤ now.width) × (now.count * now.width ≤ length now.row.now)
+    × (now.out ≡ keyed now.row.now now.width now.wide now.strip now.key.now now.i);
+  loop-i-measure = λ now. now.count - now.i;
+}
+
+abbrev pub merge {𝓁} : merge-given {𝓁, _}
+merge = record {
+  loop-x = λ now. (now.x ≤ now.width) × (1 ≤ now.dx) × (now.dx ≡ now.args.dx) × (now.x0 ≡ now.args.x0)
+    × (now.width * now.size ≤ length now.old.now)
+    × ((now.width - now.x0 + now.dx - 1) / now.dx * now.size ≤ length now.line.now)
+    × (now.out ≡ merged now.old.now now.line.now now.size now.x0 now.dx now.x);
+  loop-x-measure = λ now. now.width - now.x;
+}

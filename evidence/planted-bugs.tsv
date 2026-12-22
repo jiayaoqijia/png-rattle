@@ -1,0 +1,33 @@
+bug	package	verdict	counts	why
+paeth breaks a tie toward b	png_filter	accepted	no	equivalent: a tie of pa and pb with pa <= pc needs a = b
+predict rounds the average up	png_filter	refused	yes	open goal returns
+unfilter takes a one byte too far left	png_filter	refused	yes	proof fails over a value
+unfilter adds modulo 255	png_filter	refused	yes	proof fails over a value
+unfilter accepts filter type 5	png_filter	refused	yes	open goal returns-clause-accepted
+filter subtracts from 255	png_filter	refused	yes	open goal loop-i-preserved
+filter takes c from above the byte	png_filter	refused	yes	open goal loop-i-preserved
+be32 second byte weighs 65535	png_header	refused	yes	open goal returns
+be32_bytes swaps the middle bytes	png_header	refused	yes	open goal returns
+channels gives gray-alpha three samples	png_header	refused	yes	open goal returns
+valid lets indexed have 16 bits	png_header	refused	yes	open goal returns
+line_bytes drops a partial byte	png_header	refused	yes	open goal returns
+filter_bpp of 8 bits is 0	png_header	accepted	no	equivalent: for 8 bits the other branch also gives 1
+start_x of pass 2 is 3	png_header	refused	yes	open goal returns
+step_y of pass 4 is 8	png_header	refused	yes	open goal returns
+pass_height rounds down	png_header	refused	yes	open goal returns
+data_bytes counts pass 6 twice	png_header	refused	yes	open goal returns
+header accepts interlace method 2	png_header	refused	yes	open goal returns
+sample_at keeps one bit too few	png_pixels	refused	yes	open goal returns
+unpack accepts one sample too many	png_pixels	refused	yes	open goal sample_at-requires-clause-inside
+expand_gray swaps transparent and opaque	png_pixels	refused	yes	proof fails over a value
+entry keeps a tRNS as long as the palette plus one	png_pixels	refused	yes	open goal returns
+expand_indexed swaps green and blue	png_pixels	refused	yes	open goal loop-i-preserved
+agree compares with the key's first byte	png_pixels	refused	yes	proof fails over a value
+pick ignores the step	png_pixels	refused	yes	proof fails over a value (step * t against t), open goal overflow_add-base
+expand_keyed gives a 16-bit key alpha 0x00FF	png_pixels	refused	yes	open goal loop-i-preserved
+strip16 keeps the low bytes	png_pixels	refused	yes	open goal returns
+merge steps by 2 in every pass	png_pixels	refused	yes	open goal loop-x-preserved
+harmless twin: unfilter, same code, other spelling	png_filter	accepted	no	harmless twin, accepted as it should be
+compress drops the last byte	png_zlib	refused	yes	open goal returns-clause-decodes
+compress keeps the whole buffer	png_zlib	refused	yes	open goal returns-clause-decodes
+decompress says Ok for a short buffer	png_zlib	refused	yes	open goal returns
